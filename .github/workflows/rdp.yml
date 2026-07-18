@@ -1,0 +1,50 @@
+name: Windows RDP Grátis
+on:
+  workflow_dispatch: # Liga manualmente quando você quiser
+
+jobs:
+  build:
+    runs-on: windows-latest # Windows Server 2022 | 7GB RAM | 2 núcleos
+    timeout-minutes: 360 # MÁXIMO POSSÍVEL: 6 HORAS por sessão
+
+    steps:
+      - name: Baixar e instalar Ngrok
+        run: |
+          Invoke-WebRequest https://bin.equinox.io/c/bNyj1mQVY4c/ngrok-v3-stable-windows-amd64.zip -OutFile ngrok.zip
+          Expand-Archive ngrok.zip -DestinationPath ngrok -Force
+          .\ngrok\ngrok.exe config add-authtoken $env:NGROK_TOKEN
+        env:
+          NGROK_TOKEN: ${{ secrets.NGROK_AUTH_TOKEN }}
+
+      - name: ATIVAR RDP e liberar firewall
+        run: |
+          # Liga o serviço de Área de Trabalho Remota
+          Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server' -Name "fDenyTSConnections" -Value 0
+          Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp' -Name "UserAuthentication" -Value 1
+          # Libera no firewall
+          Enable-NetFirewallRule -DisplayGroup "Remote Desktop"
+          # Cria usuário com senha FORTE (senha fraca = Windows bloqueia o acesso)
+          net user runneradmin "Rdp@2026!Forte" /add
+          net localgroup administrators runneradmin /add
+
+      - name: 🟢 LIGAR TÚNEL NGROK (PEGUE O IP AQUI)
+        run: |
+          Write-Host "======================================"
+          Write-Host "   DADOS PARA CONECTAR NO RDP"
+          Write-Host "======================================"
+          Write-Host "Usuário: runneradmin"
+          Write-Host "Senha:  Rdp@2026!Forte"
+          Write-Host "--------------------------------------"
+          Write-Host "IP:PORTA vai aparecer abaixo em 10s:"
+          Write-Host "======================================"
+          # Liga o túnel na porta 3389 do RDP
+          Start-Process -FilePath ".\ngrok\ngrok.exe" -ArgumentList "tcp 3389" -WindowStyle Hidden
+          Start-Sleep 10
+          # Pega o endereço público do Ngrok
+          $tunnel = (Invoke-RestMethod http://localhost:4040/api/tunnels).tunnels[0].public_url
+          Write-Host "✅ CONEXÃO PRONTA!"
+          Write-Host "👉 IP:PORTA = $tunnel"
+          Write-Host "--------------------------------------"
+          Write-Host "Mantenha essa página aberta! O RDP cai se fechar o job."
+          # Mantém o job rodando por 6h
+          while ($true) { Start-Sleep 60 }
